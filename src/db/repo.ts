@@ -166,6 +166,7 @@ type EvidenceRow = {
   id: string; project_id: string; source: string; content: string; author: string | null;
   occurred_at: string; attachment_path: string | null; variation_id: string | null;
   triaged: number; created_at: string;
+  attachments_json?: string | null; external_id?: string | null; contact_id?: string | null;
 };
 
 function toEvidence(r: EvidenceRow): Evidence {
@@ -174,20 +175,36 @@ function toEvidence(r: EvidenceRow): Evidence {
     content: r.content, author: r.author, occurredAt: r.occurred_at,
     attachmentPath: r.attachment_path, variationId: r.variation_id,
     triaged: r.triaged ? 1 : 0, createdAt: r.created_at,
+    attachments: r.attachments_json ? JSON.parse(r.attachments_json) : [],
+    externalId: r.external_id ?? null,
+    contactId: r.contact_id ?? null,
   };
 }
 
-export function insertEvidence(e: Omit<Evidence, 'id' | 'createdAt'> & { id?: string }): Evidence {
+/** Fields intake supplies but the manual form does not. */
+export type NewEvidence =
+  Omit<Evidence, 'id' | 'createdAt' | 'attachments' | 'externalId' | 'contactId'>
+  & Partial<Pick<Evidence, 'attachments' | 'externalId' | 'contactId'>>
+  & { id?: string };
+
+export function insertEvidence(e: NewEvidence): Evidence {
   const db = getDb();
   const id = e.id ?? newId('ev');
   const createdAt = now();
   db.prepare(
     `INSERT INTO evidence (id, project_id, source, content, author, occurred_at,
-       attachment_path, variation_id, triaged, created_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+       attachment_path, variation_id, triaged, created_at,
+       attachments_json, external_id, contact_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(id, e.projectId, e.source, e.content, e.author, e.occurredAt,
-    e.attachmentPath, e.variationId, e.triaged, createdAt);
-  return { ...e, id, createdAt };
+    e.attachmentPath, e.variationId, e.triaged, createdAt,
+    JSON.stringify(e.attachments ?? []), e.externalId ?? null, e.contactId ?? null);
+  return {
+    ...e, id, createdAt,
+    attachments: e.attachments ?? [],
+    externalId: e.externalId ?? null,
+    contactId: e.contactId ?? null,
+  };
 }
 
 export function listEvidence(projectId: string, opts: { untriagedOnly?: boolean } = {}): Evidence[] {
@@ -376,4 +393,84 @@ export function listDocuments(projectId: string): DocumentRecord[] {
 
 export function markDocumentSent(id: string): void {
   getDb().prepare('UPDATE documents SET sent_at = ? WHERE id = ?').run(now(), id);
+}
+
+// ---------------------------------------------------------------- contacts
+
+export interface Contact {
+  id: string;
+  projectId: string;
+  phone: string;
+  name: string;
+  role: string;
+  canInstruct: 0 | 1;
+  party: 'subcontractor' | 'contractor' | 'client' | 'other';
+  createdAt: string;
+}
+
+type ContactRow = {
+  id: string; project_id: string; phone: string; name: string; role: string;
+  can_instruct: number; party: string; created_at: string;
+};
+
+const toContact = (r: ContactRow): Contact => ({
+  id: r.id, projectId: r.project_id, phone: r.phone, name: r.name, role: r.role,
+  canInstruct: r.can_instruct ? 1 : 0, party: r.party as Contact['party'],
+  createdAt: r.created_at,
+});
+
+export function insertContact(c: Omit<Contact, 'id' | 'createdAt'> & { id?: string }): Contact {
+  const id = c.id ?? newId('con');
+  const createdAt = now();
+  getDb().prepare(
+    `INSERT INTO contacts (id, project_id, phone, name, role, can_instruct, party, created_at)
+     VALUES (?,?,?,?,?,?,?,?)`,
+  ).run(id, c.projectId, c.phone, c.name, c.role, c.canInstruct, c.party, createdAt);
+  return { ...c, id, createdAt };
+}
+
+/**
+ * Find who a phone number belongs to.
+ *
+ * A number can legitimately appear on several projects — a foreman works on
+ * more than one site. Returns every match so the router can decide, rather
+ * than silently guessing the wrong project and filing evidence against it.
+ */
+export function contactsByPhone(phone: string): Contact[] {
+  return (getDb()
+    .prepare('SELECT * FROM contacts WHERE phone = ? ORDER BY created_at ASC')
+    .all(phone) as ContactRow[]).map(toContact);
+}
+
+export function listContacts(projectId: string): Contact[] {
+  return (getDb()
+    .prepare('SELECT * FROM contacts WHERE project_id = ? ORDER BY name ASC')
+    .all(projectId) as ContactRow[]).map(toContact);
+}
+
+export function deleteContact(id: string): void {
+  getDb().prepare('DELETE FROM contacts WHERE id = ?').run(id);
+}
+
+/** Providers retry webhooks; this keeps redelivery from duplicating evidence. */
+export function evidenceByExternalId(externalId: string): Evidence | null {
+  const row = getDb()
+    .prepare('SELECT * FROM evidence WHERE external_id = ?')
+    .get(externalId) as (EvidenceRow & { external_id: string | null }) | undefined;
+  return row ? toEvidence(row) : null;
+}
+
+/** Persist attachment descriptions produced by the vision pass. */
+export function updateEvidenceAttachments(
+  id: string,
+  attachments: Evidence['attachments'],
+): void {
+  getDb()
+    .prepare('UPDATE evidence SET attachments_json = ? WHERE id = ?')
+    .run(JSON.stringify(attachments), id);
+}
+
+/** Fold a description into the stored evidence text so triage reads it. */
+export function updateEvidenceContent(id: string, content: string): void {
+  getDb().prepare('UPDATE evidence SET content = ? WHERE id = ?').run(content, id);
 }

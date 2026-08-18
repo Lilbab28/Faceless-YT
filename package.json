@@ -27,6 +27,7 @@
     "@types/express": "^4.17.21",
     "@types/node": "^22.10.5",
     "tsx": "^4.19.2",
+    "twilio": "^6.1.0",
     "typescript": "^5.7.3"
   }
 }

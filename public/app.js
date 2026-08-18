@@ -285,6 +285,107 @@ async function renderDocuments() {
     </div>`).join('');
 }
 
+async function renderTeam() {
+  const contacts = await api(`/api/projects/${state.projectId}/contacts`);
+  const health = await api('/api/health');
+
+  const row = (c) => `
+    <div class="card">
+      <div class="head">
+        <div>
+          <div class="ref">${esc(c.phone)}</div>
+          <h3>${esc(c.name)}</h3>
+        </div>
+        <button onclick="removeContact('${c.id}')">Remove</button>
+      </div>
+      <div class="meta">
+        <span class="badge">${esc(c.party)}</span>
+        ${c.role ? `<span class="badge">${esc(c.role)}</span>` : ''}
+        ${c.canInstruct ? '<span class="badge accent">Can instruct</span>' : ''}
+      </div>
+    </div>`;
+
+  return `
+    <div class="card" style="border-color:var(--accent)">
+      <h3 style="margin:0">Who can send records in</h3>
+      <div class="meta" style="margin-top:6px">
+        Anyone on this list can WhatsApp evidence straight to your SiteCase number
+        and it lands against this project. Numbers that are not on the list are
+        refused — otherwise anyone who found the number could put fabricated
+        records into your claim.
+      </div>
+      <div class="meta" style="margin-top:8px">
+        They can also text <strong>STATUS</strong> to get what they are owed, or
+        <strong>HELP</strong> for the rest.
+      </div>
+      ${health.whatsappConfigured
+        ? ''
+        : `<div class="rationale" style="border-left:3px solid var(--urgent)">
+             WhatsApp intake is not switched on yet — set TWILIO_ACCOUNT_SID,
+             TWILIO_AUTH_TOKEN and TWILIO_WEBHOOK_URL. You can still add numbers now.
+           </div>`}
+      <div class="actions"><button class="primary" onclick="addContactDialog()">Add a number</button></div>
+    </div>
+    ${contacts.length ? contacts.map(row).join('') : '<div class="empty">No numbers yet.</div>'}`;
+}
+
+function addContactDialog() {
+  $('modal-title').textContent = 'Add a number';
+  $('modal-body').innerHTML = `
+    <label>Mobile number (international format)</label>
+    <input id="c-phone" placeholder="+447700900123">
+    <label>Name</label>
+    <input id="c-name" placeholder="Jim Mahoney">
+    <label>Role</label>
+    <input id="c-role" placeholder="foreman, site agent, contracts manager…">
+    <label>Which side are they on</label>
+    <select id="c-party">
+      <option value="subcontractor">Ours — our own staff</option>
+      <option value="contractor">Main contractor</option>
+      <option value="client">Client / employer</option>
+      <option value="other">Other</option>
+    </select>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:14px">
+      <input type="checkbox" id="c-instruct" style="width:auto">
+      <span>They can give instructions that bind the contractor</span>
+    </label>
+    <div class="meta" style="margin-top:4px">
+      Tick this for the main contractor's site agent or PM. It changes how their
+      messages are read — a message from them can BE the instruction, rather than
+      just a record that one was given.
+    </div>
+    <div class="actions"><button class="primary" onclick="submitContact()">Add</button></div>`;
+  $('modal').showModal();
+}
+
+async function submitContact() {
+  const phone = $('c-phone').value.trim();
+  const name = $('c-name').value.trim();
+  if (!phone || !name) return toast('Number and name are both needed.');
+  try {
+    await api(`/api/projects/${state.projectId}/contacts`, {
+      method: 'POST',
+      body: JSON.stringify({
+        phone, name,
+        role: $('c-role').value.trim(),
+        party: $('c-party').value,
+        canInstruct: $('c-instruct').checked,
+      }),
+    });
+    $('modal').close();
+    toast('Added. They can start sending records straight away.');
+    await showTab('team');
+  } catch (err) {
+    toast(esc(err.message), 7000);
+  }
+}
+
+async function removeContact(id) {
+  await api(`/api/contacts/${id}`, { method: 'DELETE' });
+  toast('Removed. That number can no longer send records in.');
+  await showTab('team');
+}
+
 // ----------------------------------------------------------------- actions
 
 async function makeDocument(kind, param, subjectId) {
@@ -405,7 +506,9 @@ async function runTriage() {
             <div class="rationale">${esc(v.agentRationale)}</div>
           </div>`).join('')}`
         : '<div class="empty">No new variations found.</div>'}
-      ${result.discarded ? `<div class="meta" style="margin-top:12px">${result.discarded} record(s) set aside as ordinary contract work.</div>` : ''}`;
+      <div class="meta" style="margin-top:12px">
+        ${result.photosRead ? `${result.photosRead} photo(s) read. ` : ''}${result.discarded ? `${result.discarded} record(s) set aside as ordinary contract work.` : ''}
+      </div>`;
     $('modal').showModal();
     await load();
   } catch (err) {
@@ -548,6 +651,7 @@ async function showTab(tab) {
   else if (tab === 'payments') panel.innerHTML = renderPayments(state.data);
   else if (tab === 'evidence') panel.innerHTML = await renderEvidence();
   else if (tab === 'documents') panel.innerHTML = await renderDocuments();
+  else if (tab === 'team') panel.innerHTML = await renderTeam();
 }
 
 async function load() {

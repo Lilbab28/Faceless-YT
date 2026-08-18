@@ -13,6 +13,7 @@ import { triageEvidence, type TriageCandidate } from '../agent/triage.js';
 import { valueVariation } from '../agent/valuation.js';
 import { analyseNotice } from '../agent/noticeAnalysis.js';
 import { draftNarrative } from '../agent/drafting.js';
+import { isSupportedImage, readPhotos } from '../agent/vision.js';
 import * as templates from '../documents/templates.js';
 import type {
   Deadline, PaymentApplication, PaymentPosition, Project, Variation,
@@ -70,14 +71,19 @@ export async function runTriage(projectId: string, asOf = today()): Promise<{
   created: Variation[];
   summary: string;
   discarded: number;
+  photosRead: number;
 }> {
   const project = repo.getProject(projectId);
   if (!project) throw new Error(`Project ${projectId} not found`);
 
   const pending = repo.listEvidence(projectId, { untriagedOnly: true });
   if (!pending.length) {
-    return { created: [], summary: 'Nothing new to review.', discarded: 0 };
+    return { created: [], summary: 'Nothing new to review.', discarded: 0, photosRead: 0 };
   }
+
+  // Photos arrive described by nobody. Read them first so triage reasons over
+  // what the images actually show rather than "[photo attached]".
+  const photosRead = await describePendingPhotos(pending);
 
   const result = await triageEvidence(project, pending, asOf);
   const validIds = new Set(pending.map((e) => e.id));
@@ -92,7 +98,61 @@ export async function runTriage(projectId: string, asOf = today()): Promise<{
   const discarded = result.discarded_evidence_ids.filter((id) => validIds.has(id));
   repo.markEvidenceTriaged(discarded, null);
 
-  return { created, summary: result.summary, discarded: discarded.length };
+  return { created, summary: result.summary, discarded: discarded.length, photosRead };
+}
+
+/**
+ * Run the vision pass over any evidence carrying undescribed photos, and fold
+ * the descriptions into the evidence text so triage can read them.
+ *
+ * Failures here are logged and swallowed: an unreadable photo must never block
+ * triage of the message it arrived with, which is usually where the money is.
+ */
+async function describePendingPhotos(pending: ReturnType<typeof repo.listEvidence>): Promise<number> {
+  let count = 0;
+
+  for (const evidence of pending) {
+    const photos = evidence.attachments.filter(
+      (a) => isSupportedImage(a.mediaType) && !a.description,
+    );
+    if (!photos.length) continue;
+
+    try {
+      const readings = await readPhotos(
+        photos.map((p) => ({ path: p.path, mediaType: p.mediaType })),
+        evidence.content,
+      );
+
+      const described = evidence.attachments.map((a) => {
+        const index = photos.indexOf(a);
+        const reading = index >= 0 ? readings[index] : undefined;
+        if (!reading) return a;
+        count++;
+        return {
+          ...a,
+          description: [
+            reading.description,
+            reading.measurements_shown.length ? `Measurements shown: ${reading.measurements_shown.join('; ')}.` : '',
+            reading.visible_features.length ? `Visible: ${reading.visible_features.join('; ')}.` : '',
+          ].filter(Boolean).join(' '),
+        };
+      });
+
+      // Keep the in-memory copy in step so triage sees the descriptions too,
+      // and persist both so the UI shows them without a second vision pass.
+      evidence.attachments = described;
+      evidence.content = [
+        evidence.content.replace(/\n?\[photo attached\]/g, ''),
+        ...described.filter((a) => a.description).map((a) => `[photo] ${a.description}`),
+      ].filter(Boolean).join('\n');
+      repo.updateEvidenceAttachments(evidence.id, described);
+      repo.updateEvidenceContent(evidence.id, evidence.content);
+    } catch (err) {
+      console.error(`[triage] could not read photos on ${evidence.id}:`, (err as Error).message);
+    }
+  }
+
+  return count;
 }
 
 function createVariationFromCandidate(

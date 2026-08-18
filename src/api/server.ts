@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { getDb } from '../db/index.js';
 import * as repo from '../db/repo.js';
 import * as service from './service.js';
+import { webhookRouter } from './webhooks.js';
 import { today } from '../domain/calendar.js';
 import { CONTRACT_FORM_DEFAULTS, CONTRACT_FORM_LABELS } from '../domain/contractForms.js';
 import { poundsToPence } from '../domain/money.js';
@@ -14,6 +15,10 @@ import type { ContractForm } from '../domain/types.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
+
+// Mounted before express.json: Twilio posts form-encoded bodies, and the
+// signature is computed over those exact parameters.
+app.use('/webhooks', webhookRouter());
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(here, '../../public')));
@@ -43,6 +48,9 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     today: today(),
     aiConfigured: Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN),
+    whatsappConfigured: Boolean(
+      process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_WEBHOOK_URL,
+    ),
   });
 });
 
@@ -87,6 +95,48 @@ app.post('/api/projects', (req, res) => {
 app.get('/api/projects/:id', wrap(async (req, res) => {
   res.json(service.buildDashboard(param(req, 'id'), (req.query.asOf as string) ?? today()));
 }));
+
+// -------------------------------------------------------------- contacts
+
+app.get('/api/projects/:id/contacts', (req, res) => {
+  res.json(repo.listContacts(param(req, 'id')));
+});
+
+app.post('/api/projects/:id/contacts', (req, res) => {
+  const b = req.body ?? {};
+  if (!b.phone || !b.name) {
+    return res.status(400).json({ error: 'phone and name are required' });
+  }
+  // Stored in E.164 so it matches what Twilio sends after the whatsapp: prefix
+  // is stripped. A number saved as 07700 900123 would never match +447700900123.
+  const phone = String(b.phone).replace(/[^\d+]/g, '');
+  if (!phone.startsWith('+')) {
+    return res.status(400).json({
+      error: 'Phone must be in international format, e.g. +447700900123',
+    });
+  }
+  try {
+    res.status(201).json(repo.insertContact({
+      projectId: param(req, 'id'),
+      phone,
+      name: b.name,
+      role: b.role ?? '',
+      canInstruct: b.canInstruct ? 1 : 0,
+      party: b.party ?? 'subcontractor',
+    }));
+  } catch (err) {
+    const message = (err as Error).message;
+    if (message.includes('UNIQUE')) {
+      return res.status(409).json({ error: 'That number is already on this project.' });
+    }
+    throw err;
+  }
+});
+
+app.delete('/api/contacts/:id', (req, res) => {
+  repo.deleteContact(param(req, 'id'));
+  res.status(204).end();
+});
 
 // -------------------------------------------------------------- evidence
 
@@ -246,8 +296,12 @@ const port = Number(process.env.PORT ?? 3000);
 app.listen(port, () => {
   console.log(`\n  SiteCase running at http://localhost:${port}\n`);
   if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
-    console.log('  ⚠  No ANTHROPIC_API_KEY set — deadline tracking works, AI features will fail.\n');
+    console.log('  ⚠  No ANTHROPIC_API_KEY set — deadline tracking works, AI features will fail.');
   }
+  if (!process.env.TWILIO_AUTH_TOKEN) {
+    console.log('  ⚠  No Twilio credentials — WhatsApp intake is off. See README.');
+  }
+  console.log('');
 });
 
 export { app };

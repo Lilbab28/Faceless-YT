@@ -129,11 +129,27 @@ export interface Evidence {
   author: string | null;
   /** When the event actually happened on site (not when it was uploaded). */
   occurredAt: ISODate;
-  /** Optional file reference (photo, PDF). */
+  /** Legacy single-file reference. New code writes `attachments`. */
   attachmentPath: string | null;
+  /** Photos, voice notes and PDFs that arrived with this record. */
+  attachments: EvidenceAttachment[];
+  /** Provider message id, where this came in over a webhook. Makes intake idempotent. */
+  externalId: string | null;
+  /** Who sent it, where the sender is a registered contact. */
+  contactId: string | null;
   variationId: string | null;
   triaged: 0 | 1;
   createdAt: string;
+}
+
+export interface EvidenceAttachment {
+  path: string;
+  mediaType: string;
+  sourceUrl?: string;
+  /** Transcribed speech, for audio. */
+  transcript?: string;
+  /** What the vision pass saw, for images. */
+  description?: string;
 }
 
 // ---------------------------------------------------------------------------
