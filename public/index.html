@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SiteCase</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ffb020'/%3E%3Cpath d='M8 21h16M8 16h16M8 11h16' stroke='%23191919' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1>SiteCase</h1>
+    <span class="sub" id="project-name">Loading…</span>
+    <span class="spacer"></span>
+    <span class="sub" id="ai-status"></span>
+  </header>
+
+  <main>
+    <div class="tiles" id="tiles"></div>
+
+    <div class="tabs" id="tabs">
+      <button data-tab="deadlines" class="active">What needs doing</button>
+      <button data-tab="variations">Variations</button>
+      <button data-tab="payments">Payments</button>
+      <button data-tab="evidence">Site records</button>
+      <button data-tab="documents">Letters</button>
+    </div>
+
+    <div id="panel"></div>
+  </main>
+
+  <dialog id="modal">
+    <div class="dhead">
+      <h3 id="modal-title"></h3>
+      <button onclick="document.getElementById('modal').close()">Close</button>
+    </div>
+    <div class="dbody" id="modal-body"></div>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>
