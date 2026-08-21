@@ -1,0 +1,40 @@
+// Prisma schema — the single source of truth for our database tables.
+//
+// If you change anything in here, you must create a migration:
+//   npm run db:migrate -- --name describe_your_change
+// See README.md → "Changing the database".
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Written and read by @shopify/shopify-app-session-storage-prisma.
+// Holds the offline access token we use to call the Shopify Admin API on the
+// merchant's behalf. Treat every row here as a credential: never log it.
+model Session {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean?  @default(false)
+  emailVerified Boolean?  @default(false)
+
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+
+  @@index([shop])
+}

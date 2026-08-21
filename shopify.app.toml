@@ -1,0 +1,60 @@
+# Configuration for the Shopify app.
+#
+# The `client_id` below is filled in for you the first time you run
+# `npm run config:link` and choose (or create) an app in your Partner account.
+# It is a public identifier, not a secret — it is safe to commit.
+#
+# Docs: https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = ""
+name = "Airtable Product Sync"
+application_url = "https://example.com"
+embedded = true
+
+[access_scopes]
+# Least privilege on purpose. v1 is a ONE-WAY sync (Shopify -> Airtable), so the
+# app only ever reads. Asking for write access we don't use is both a security
+# risk and a reason for App Store reviewers to push back.
+scopes = "read_products"
+
+[auth]
+redirect_urls = [
+  "https://example.com/auth/callback",
+  "https://example.com/auth/shopify/callback",
+]
+
+[webhooks]
+api_version = "2026-07"
+
+  # Handled by: app/routes/webhooks.app.uninstalled.tsx
+  [[webhooks.subscriptions]]
+  topics = ["app/uninstalled"]
+  uri = "/webhooks/app/uninstalled"
+
+  # Handled by: app/routes/webhooks.app.scopes_update.tsx
+  [[webhooks.subscriptions]]
+  topics = ["app/scopes_update"]
+  uri = "/webhooks/app/scopes_update"
+
+  # --- Mandatory compliance webhooks (required for every public app) ---------
+  # Shopify will not approve a public app without all three of these working.
+  # Handled by: app/routes/webhooks.compliance.$topic.tsx
+  # Docs: https://shopify.dev/docs/apps/build/compliance/privacy-law-compliance
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/customers/data_request"
+  compliance_topics = ["customers/data_request"]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/customers/redact"
+  compliance_topics = ["customers/redact"]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/shop/redact"
+  compliance_topics = ["shop/redact"]
+
+  # Product webhooks are deliberately NOT here yet — they arrive in Step 5.
+  # Subscribing before we can process them would just fill a queue we don't have.
+
+[build]
+include_config_on_deploy = true

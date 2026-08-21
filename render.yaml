@@ -1,0 +1,63 @@
+# Render Blueprint — the deployment recipe for this app.
+#
+# Render reads this file and creates everything described in it: the web
+# server and the database. You point Render at this repo once, and every push
+# to the branch below redeploys automatically.
+#
+# Docs: https://render.com/docs/blueprint-spec
+
+services:
+  - type: web
+    name: shopify-airtable-sync
+    runtime: node
+    plan: starter
+    region: oregon
+    branch: claude/shopify-airtable-sync-kh7li9
+    autoDeploy: true
+
+    # Install dependencies and compile the app.
+    buildCommand: npm ci && npx prisma generate && npm run build
+
+    # Apply any pending database changes, then start the server.
+    # Running migrations here means the database is always in step with the
+    # code that just deployed.
+    startCommand: npx prisma migrate deploy && npm run start
+
+    # Render pings this before sending traffic to a new deploy. If a deploy is
+    # broken, the old one keeps serving instead of going down.
+    healthCheckPath: /healthz
+
+    envVars:
+      - key: NODE_VERSION
+        value: 22.12.0
+
+      # Wired up automatically from the managed database below.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: shopify-airtable-sync-db
+          property: connectionString
+
+      # `sync: false` means: Render will ask you for this value in the
+      # dashboard and keep it there. The secret never touches this file or
+      # the git repository. This is the whole point.
+      - key: SHOPIFY_API_KEY
+        sync: false
+      - key: SHOPIFY_API_SECRET
+        sync: false
+      - key: SHOPIFY_APP_URL
+        sync: false
+
+      - key: SCOPES
+        value: read_products
+
+databases:
+  - name: shopify-airtable-sync-db
+    databaseName: shopify_airtable_sync
+    user: app
+    region: oregon
+
+    # `basic-256mb` is the cheapest paid tier (about $7/month) and it is the
+    # cheapest one that includes automated daily backups. Render's free
+    # database has NO backups and is deleted automatically after 30 days,
+    # which is why we are not using it.
+    plan: basic-256mb

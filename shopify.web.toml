@@ -1,0 +1,10 @@
+# Tells the Shopify CLI how to start this app while you are developing.
+# Used by `npm run dev`. Not used in production — Render uses render.yaml.
+
+name = "shopify-airtable-sync"
+roles = ["frontend", "backend"]
+webhooks_path = "/webhooks/app/uninstalled"
+
+[commands]
+predev = "npm exec prisma generate"
+dev = "npm exec prisma migrate deploy && npm exec react-router dev"
