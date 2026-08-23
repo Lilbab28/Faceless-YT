@@ -7,14 +7,14 @@ or run separately, so upstream updates don't require changes here.
   research/notes/ ──┐
   research/raw/  ───┤
                     ▼
-         graphify build research            ← tree-sitter + semantic pass, local
+         /graphify .   (in Claude Code)        ← tree-sitter AST + semantic pass, local
                     │
                     ├──► graphify-out/graph.json    queried by /script
                     ├──► graphify-out/GRAPH_REPORT.md
-                    └──► graphify export obsidian --dir research/vault
+                    └──► graphify export obsidian
                                     │
                                     ▼
-                         research/vault/  (+ graph.canvas)
+                    graphify-out/obsidian/  (+ graph.canvas)
                                     │
                     obsidian-claude-code-mcp  ← plugin runs inside Obsidian,
                                     │            serves the vault over MCP
@@ -39,14 +39,26 @@ uv tool install graphifyy      # or: pipx install graphifyy
 graphify install               # registers the /graphify skill with Claude Code
 ```
 
-Then build the graph:
+Then build the graph. There is **no `graphify build` CLI command** — the initial
+full build is agent-orchestrated, so run it inside Claude Code once:
 
-```bash
-bin/research-graph.sh --full   # first run
-bin/research-graph.sh          # incremental, after adding notes
+```
+/graphify .
 ```
 
-Outputs land in `graphify-out/` (gitignored) and `research/vault/`.
+After that, keep it current without an LLM:
+
+```bash
+bin/research-graph.sh            # incremental re-extract + vault + html
+bin/research-graph.sh --cluster  # rerun clustering only
+```
+
+All outputs land in `graphify-out/` (gitignored).
+
+**The vault deliberately lives at `graphify-out/obsidian/`, not under `research/`.**
+graphify excludes `graphify-out/` from its own scan; exporting anywhere inside the
+scanned tree means the next update ingests the graph's own output. That mistake
+inflated this repo's graph from 50 nodes to 248 before it was caught.
 
 Useful directly:
 
@@ -59,8 +71,8 @@ graphify add https://example.com/paper.pdf --author "Name"   # fetch into resear
 
 ### 2. Obsidian plugin (optional, for live vault access)
 
-Desktop-only. Install `obsidian-claude-code-mcp` in Obsidian, open `research/vault/`
-as a vault, and enable the plugin. It listens on `localhost:22360`.
+Desktop-only. Install `obsidian-claude-code-mcp` in Obsidian, open
+`graphify-out/obsidian/` as a vault, and enable the plugin. It listens on `localhost:22360`.
 
 `.mcp.json` in this repo already points at it. Claude Code picks it up automatically;
 the connection just fails closed when Obsidian isn't running, which is fine — `/script`

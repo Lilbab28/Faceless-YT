@@ -14,7 +14,7 @@ scripts/
     00-channel-analysis.md   the format spec — voice, act structure, title rules
     NN-<slug>.md             finished narration scripts
 bin/
-  research-graph.sh          build/refresh the knowledge graph over research/
+  research-graph.sh          refresh the knowledge graph (initial build: /graphify .)
   wordcount.sh               narration word count for a script
 docs/
   PIPELINE.md                how the three upstream tools wire together
