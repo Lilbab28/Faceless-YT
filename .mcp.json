@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "obsidian": {
+      "url": "http://localhost:22360/sse"
+    }
+  }
+}
