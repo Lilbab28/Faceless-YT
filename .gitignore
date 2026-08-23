@@ -1,0 +1,8 @@
+# graphify build output — regenerate with bin/research-graph.sh
+graphify-out/
+
+# fetched source material (large, re-fetchable, often copyrighted)
+research/raw/
+
+.DS_Store
+node_modules/
